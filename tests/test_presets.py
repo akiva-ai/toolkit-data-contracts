@@ -300,6 +300,34 @@ class TestToolCalls:
         assert check(_openai_row(json.dumps({"location": 1}), with_tools=False)) == []
         assert check.summary() == {"tool_calls_checked": 0, "tool_calls_unchecked": 1}
 
+    @pytest.mark.parametrize(
+        ("broken", "reason"),
+        [
+            ({"properties": {"location": {"type": "str"}}}, "unknown type 'str'"),
+            ({"unevaluatedProperties": False}, "unsupported keyword"),
+        ],
+    )
+    def test_row_tool_schema_that_cannot_be_used_is_reported(self, broken: dict, reason: str):
+        check = get_preset("openai-chat").checks()
+        row = _openai_row("{}")
+        fn = WEATHER_OPENAI["function"]
+        row["tools"] = [
+            {"type": "function", "function": {**fn, "parameters": {**fn["parameters"], **broken}}}
+        ]
+        assert validate_records(contract=get_preset("openai-chat").contract(), records=[row]) == []
+        [(kind, path, message)] = check(row)
+        assert (kind, path) == ("tool_schema_invalid", "tool[get_current_weather]")
+        assert reason in message
+        assert check.summary() == {"tool_calls_checked": 0, "tool_calls_unchecked": 1}
+
+    def test_unusable_tool_does_not_switch_off_the_others(self):
+        check = get_preset("openai-chat").checks()
+        row = _openai_row("{}")
+        broken = {"name": "other", "parameters": {"type": "dict"}}
+        row["tools"] = [{"type": "function", "function": broken}, WEATHER_OPENAI]
+        assert {kind for kind, _, _ in check(row)} == {"tool_args_missing_required"}
+        assert check.summary() == {"tool_calls_checked": 1, "tool_calls_unchecked": 0}
+
     def test_anthropic_tool_use_against_anthropic_tools(self):
         tools = parse_tools([WEATHER_ANTHROPIC])
         assert _checks("anthropic-messages", [_anthropic_row({"location": "SF"})], tools) == []

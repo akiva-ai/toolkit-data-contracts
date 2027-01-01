@@ -244,7 +244,10 @@ them and `presets show NAME` prints the JSON Schema so you can copy and tighten 
 legacy OpenAI functions or Anthropic tools (`[{"name", "input_schema"}]`), as a
 list or as `{"tools": [...]}`. Tools inside a row take precedence. Without any
 tool definitions, tool calls are counted as `tool_calls_unchecked` in the report
-summary instead of failing. Tool arguments use strict JSON Schema integer rules
+summary instead of failing. A call to a tool whose own schema cannot be used
+(malformed, or with an unsupported keyword) is reported as `tool_schema_invalid`
+when the tool is defined in the row; in `--tools` it is an error (exit 2).
+Tool arguments use strict JSON Schema integer rules
 (`2.0` is an integer, `2.5` is not). Issue paths look like
 `tool[get_weather].location`. The duplicate-id check keeps every chunk id in
 memory.

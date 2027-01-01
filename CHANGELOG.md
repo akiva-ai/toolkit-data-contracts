@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mistyped `contract` path and an absolute one were all taken for "no base
   version, nothing to compare", and the step passed. An absolute path is now
   compared; the others fail the step with exit 2 and say why.
+- `check --preset openai-chat` / `anthropic-messages`: one tool in a row's
+  `tools` with a schema that cannot be used (`"type": "dict"`,
+  `unevaluatedProperties`) switched off the argument checks for every call in
+  that row, and the row passed. The other tools are now checked, and a call to
+  the unusable one is reported as `tool_schema_invalid`.
 
 ## [1.0.0] - 2026-09-26
 
