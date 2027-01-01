@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `unevaluatedProperties`) switched off the argument checks for every call in
   that row, and the row passed. The other tools are now checked, and a call to
   the unusable one is reported as `tool_schema_invalid`.
+- Embedding drift: vectors that are empty or of another size than the first one
+  are left out of the centroid, and nothing said so. A batch with 19 of 20
+  vectors of the wrong size, or with no usable vector, passed. A rise in their
+  share above `--max-null-increase` is now `drift_embedding_centroid`.
 
 ## [1.0.0] - 2026-09-26
 
