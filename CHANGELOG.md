@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removing `prefixItems` from an array with a restricted `items`, declaring a
   key that `patternProperties` already allowed, and dropping `minContains: 0`
   (the default is 1). The same edits in reverse are breaking in `forward` mode.
+- GitHub Action: a shallow checkout, a `base-ref` that does not exist, a
+  mistyped `contract` path and an absolute one were all taken for "no base
+  version, nothing to compare", and the step passed. An absolute path is now
+  compared; the others fail the step with exit 2 and say why.
 
 ## [1.0.0] - 2026-09-26
 

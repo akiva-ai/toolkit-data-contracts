@@ -397,7 +397,9 @@ jobs:
 The action writes a Markdown summary to the job page, annotates breaking
 changes on the PR, fails the step when a change is breaking, and exposes the
 JSON report path as the `report` output. Pass `old` and `new` instead of
-`contract` to compare two files directly.
+`contract` to compare two files directly. A contract that is new in the pull
+request passes with a note; a base commit that cannot be read (a shallow
+checkout) or a contract path that does not exist fails the step with exit 2.
 
 ## CI example
 
