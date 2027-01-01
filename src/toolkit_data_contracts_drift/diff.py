@@ -29,6 +29,7 @@ and never reports a validity-changing edit as an annotation.
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -213,6 +214,18 @@ def _trivial(s: Any) -> bool:
     return isinstance(s, dict) and all(k in _ANNOTATIONS for k in s)
 
 
+def _exempts(keyword: str, o: dict[str, Any], n: dict[str, Any]) -> bool:
+    """True when adding or removing ``keyword`` also changes which keys or items a
+    neighbour rejects: ``patternProperties`` takes keys out of reach of
+    ``additionalProperties``, and ``prefixItems`` does the same for ``items``."""
+    fallback = {"patternProperties": "additionalProperties", "prefixItems": "items"}.get(keyword)
+    return fallback is not None and not all(_trivial(s.get(fallback, True)) for s in (o, n))
+
+
+def _matches_pattern(s: dict[str, Any], name: str) -> bool:
+    return any(re.search(p, name) for p in s.get("patternProperties") or {})
+
+
 class _Differ:
     def __init__(self, old_root: Any, new_root: Any) -> None:
         self.old_root = old_root
@@ -301,9 +314,11 @@ class _Differ:
             if k in _ANNOTATIONS:
                 self.add(path, f"{k} changed", "annotation", ov, nv)
             elif k not in o:
-                self.add(path, f"{k} added (not analysed)", "tightens", None, nv)
+                direction = "both" if _exempts(k, o, n) else "tightens"
+                self.add(path, f"{k} added (not analysed)", direction, None, nv)
             elif k not in n:
-                self.add(path, f"{k} removed (not analysed)", "loosens", ov, None)
+                direction = "both" if _exempts(k, o, n) else "loosens"
+                self.add(path, f"{k} removed (not analysed)", direction, ov, None)
             elif _key(ov) == _key(nv):
                 self.add(path, f"{k} changed through $ref (not analysed)", "both", ov, nv)
             else:
@@ -346,6 +361,8 @@ class _Differ:
     def _bounds(self, o: dict[str, Any], n: dict[str, Any], path: str) -> None:
         for kw, lower in [(k, True) for k in _LOWER] + [(k, False) for k in _UPPER]:
             ov, nv = o.get(kw), n.get(kw)
+            if kw == "minContains" and "contains" in o and "contains" in n:
+                ov, nv = o.get(kw, 1), n.get(kw, 1)  # "contains" alone means at least one
             if ov == nv:
                 continue
             if ov is None:
@@ -394,9 +411,9 @@ class _Differ:
                 self.node(oprops[k], nprops[k], cp, depth + 1)
             elif k in nprops:
                 # Before: the key fell under additionalProperties of the old object.
-                self._added_field(oextra, nprops[k], cp)
+                self._added_field(oextra, nprops[k], cp, _matches_pattern(o, k))
             else:
-                self._removed_field(oprops[k], nextra, cp)
+                self._removed_field(oprops[k], nextra, cp, _matches_pattern(n, k))
         if not self.same(oextra, nextra):
             if isinstance(oextra, bool) and isinstance(nextra, bool):
                 self.add(
@@ -409,8 +426,12 @@ class _Differ:
             else:
                 self.node(oextra, nextra, f"{path}.*", depth + 1)
 
-    def _added_field(self, old_extra: Any, new_schema: Any, path: str) -> None:
-        if old_extra is False:
+    # ``patterned``: a patternProperties entry, not additionalProperties, decides the key
+    # in the contract that does not declare it.
+    def _added_field(self, old_extra: Any, new_schema: Any, path: str, patterned: bool) -> None:
+        if patterned and not _trivial(old_extra):
+            self.add(path, "field added", "both", None, new_schema)
+        elif old_extra is False:
             self.add(path, "field added", "loosens", None, new_schema)
         elif _trivial(old_extra):
             if _trivial(new_schema):
@@ -420,8 +441,10 @@ class _Differ:
         else:
             self.add(path, "field added", "both", old_extra, new_schema)
 
-    def _removed_field(self, old_schema: Any, new_extra: Any, path: str) -> None:
-        if new_extra is False:
+    def _removed_field(self, old_schema: Any, new_extra: Any, path: str, patterned: bool) -> None:
+        if patterned and not _trivial(new_extra):
+            self.add(path, "field removed", "both", old_schema, None)
+        elif new_extra is False:
             self.add(path, "field removed", "tightens", old_schema, None)
         elif _trivial(new_extra):
             direction = "annotation" if _trivial(old_schema) else "loosens"

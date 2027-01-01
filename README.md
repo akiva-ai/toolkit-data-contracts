@@ -363,7 +363,7 @@ See `examples/ml_pipeline_example.py` for a runnable walkthrough.
 |---|---|---|
 | `tightens` | the new contract rejects data the old one accepted: existing data and producers may start failing | new required field, narrower type, removed enum value, lower `maxLength`, `additionalProperties: false` |
 | `loosens` | the new contract accepts data the old one rejected: consumers may see values they do not expect | nullable field, new enum value, wider range, field no longer required |
-| `both` | either can happen | changed `pattern`, changes inside `anyOf`/`oneOf`/`not`/`if` (not analysed further) |
+| `both` | either can happen | changed `pattern`, changes inside `anyOf`/`oneOf`/`not`/`if` (not analysed further), `patternProperties` added to or removed from a closed object |
 | `annotation` | no effect on validity | `description`, `title`, `examples`, `format` |
 
 `--mode backward` (default, as in schema registries) treats `tightens` and

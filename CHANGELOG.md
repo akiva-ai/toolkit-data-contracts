@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changes and exit 0. A keyword next to a `$ref` no longer hides the same
   keyword in the definition. A changed recursive definition is reported once;
   with two or more references to itself it used to make `diff` hang.
+- `diff` no longer calls these changes non-breaking in `backward` mode: removing
+  `patternProperties` from an object that is closed with `additionalProperties`,
+  removing `prefixItems` from an array with a restricted `items`, declaring a
+  key that `patternProperties` already allowed, and dropping `minContains: 0`
+  (the default is 1). The same edits in reverse are breaking in `forward` mode.
 
 ## [1.0.0] - 2026-09-26
 
