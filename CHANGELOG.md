@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are left out of the centroid, and nothing said so. A batch with 19 of 20
   vectors of the wrong size, or with no usable vector, passed. A rise in their
   share above `--max-null-increase` is now `drift_embedding_centroid`.
+- `profile` and `check --baseline` exit 2 with a clear message for a contract
+  with a definition that refers to itself more than once (an expression tree
+  with `left` and `right`). They used to run until memory ran out.
 
 ## [1.0.0] - 2026-09-26
 

@@ -41,6 +41,10 @@ MAX_TRACKED_CATEGORIES = 50
 """A string/boolean field with more distinct values than this in a profile is
 treated as high-cardinality (IDs, free text) and gets no categorical drift check."""
 
+MAX_PROFILE_PATHS = 100_000
+"""Profiling refuses a contract that declares more paths than this. A definition
+that refers to itself twice doubles the paths at every level."""
+
 _PSI_EPSILON = 1e-4
 
 
@@ -460,6 +464,11 @@ def _declared_paths(schema: Any) -> tuple[dict[str, list[str]], set[str]]:
         if key in seen:
             return
         seen.add(key)
+        if len(seen) > MAX_PROFILE_PATHS:
+            raise SchemaError(
+                f"the contract declares more than {MAX_PROFILE_PATHS} nested paths (does a "
+                "definition refer to itself more than once?): it can validate, but not be profiled"
+            )
         if "$ref" in node:
             walk(resolve_ref(schema, node["$ref"]), path, depth)
         for k, sub in (node.get("properties") or {}).items():

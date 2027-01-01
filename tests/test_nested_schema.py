@@ -313,3 +313,25 @@ class TestCli:
             ("drift_categorical", "messages[].role"),
             ("drift_text_length", "messages[].role"),
         }
+
+    def test_contract_that_declares_exponentially_many_paths_validates_but_is_not_profiled(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ):
+        expr = {
+            "type": "object",
+            "properties": {
+                "op": {"type": "string"},
+                "left": {"$ref": "#/$defs/Expr"},
+                "right": {"$ref": "#/$defs/Expr"},
+            },
+        }
+        contract = tmp_path / "c.json"
+        contract.write_text(
+            json.dumps({"$ref": "#/$defs/Expr", "$defs": {"Expr": expr}}), encoding="utf-8"
+        )
+        data = tmp_path / "d.jsonl"
+        _write_jsonl(data, [{"op": "+", "left": {"op": "1"}, "right": {"op": "2"}}])
+        inputs = ["--input", str(data), "--contract", str(contract)]
+        assert main(["check", *inputs]) == EXIT_SUCCESS
+        assert main(["profile", *inputs, "--out", str(tmp_path / "p.json")]) == EXIT_CLI_ERROR
+        assert "nested paths" in caplog.text
