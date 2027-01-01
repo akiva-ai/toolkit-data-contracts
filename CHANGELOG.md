@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `diff` follows `$ref` at every level. A change inside a definition used to be
+  missed when the reference to it was nested (`items: {"$ref": ...}`, a property
+  of a nested object, `anyOf: [{"$ref": ...}, {"type": "null"}]`), so a breaking
+  change to a schema with `$defs`, as pydantic writes them, passed with no
+  changes and exit 0. A keyword next to a `$ref` no longer hides the same
+  keyword in the definition. A changed recursive definition is reported once;
+  with two or more references to itself it used to make `diff` hang.
+
 ## [1.0.0] - 2026-09-26
 
 First release on PyPI (published 2026-10-02): `pip install toolkit-data-contracts`.

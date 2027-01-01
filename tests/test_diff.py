@@ -197,6 +197,92 @@ def test_identical_and_ref_equivalent_contracts_have_no_changes():
     assert diff_contracts(inline, with_ref) == []
 
 
+ROLE = obj({"role": {"type": "string"}})
+ROLE_REQUIRED = obj({"role": {"type": "string"}}, ["role"])
+M = {"$ref": "#/$defs/M"}
+
+# (id, a schema that reaches #/$defs/M, expected (path, change, direction), witness
+# that only the old version accepts). The definition alone changes: role becomes required.
+REF_CASES = [
+    (
+        "array-items",
+        obj({"ms": {"type": "array", "items": M}}),
+        ("ms[].role", "became required", "tightens"),
+        {"ms": [{}]},
+    ),
+    (
+        "nested-property",
+        obj({"meta": obj({"m": M})}),
+        ("meta.m.role", "became required", "tightens"),
+        {"meta": {"m": {}}},
+    ),
+    (
+        "additional-properties",
+        {"type": "object", "additionalProperties": M},
+        ("$.*.role", "became required", "tightens"),
+        {"x": {}},
+    ),
+    (
+        "optional-model",  # what pydantic writes for ``m: M | None``
+        obj({"m": {"anyOf": [M, {"type": "null"}]}}),
+        ("m", "anyOf changed through $ref (not analysed)", "both"),
+        {"m": {}},
+    ),
+    (
+        "tuple-items",
+        obj({"ms": {"type": "array", "prefixItems": [M]}}),
+        ("ms", "prefixItems changed through $ref (not analysed)", "both"),
+        {"ms": [{}]},
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("schema", "expected", "witness"), [c[1:] for c in REF_CASES], ids=[c[0] for c in REF_CASES]
+)
+def test_change_inside_a_referenced_definition_is_found(schema, expected, witness):
+    old = {**schema, "$defs": {"M": ROLE}}
+    new = {**schema, "$defs": {"M": ROLE_REQUIRED}}
+    assert Draft202012Validator(old).is_valid(witness)
+    assert not Draft202012Validator(new).is_valid(witness)
+    assert [(c.path, c.change, c.direction) for c in diff_contracts(old, new)] == [expected]
+    assert diff_contracts(old, old) == []
+
+
+def test_keyword_next_to_a_ref_does_not_hide_the_definition():
+    def schema(limit: int) -> dict:
+        name = {"$ref": "#/$defs/Name", "maxLength": 5}
+        return {**obj({"n": name}), "$defs": {"Name": {"type": "string", "maxLength": limit}}}
+
+    old, new = schema(5), schema(3)
+    assert Draft202012Validator(old).is_valid({"n": "abcd"})
+    assert not Draft202012Validator(new).is_valid({"n": "abcd"})
+    changes = diff_contracts(old, new)
+    assert [(c.path, c.change, c.direction) for c in changes] == [
+        ("n", "maxLength changed", "tightens")
+    ]
+
+
+def test_description_edit_in_an_optional_definition_is_not_breaking():
+    schema = obj({"m": {"anyOf": [M, {"type": "null"}]}})
+    old = {**schema, "$defs": {"M": {**ROLE, "description": "old"}}}
+    new = {**schema, "$defs": {"M": {**ROLE, "description": "new"}}}
+    assert diff_contracts(old, new) == []
+    # A property that is called "description" is not an annotation.
+    with_prop = {**schema, "$defs": {"M": obj({"description": {"type": "string"}})}}
+    assert [c.direction for c in diff_contracts(old, with_prop)] == ["both"]
+
+
+def test_recursive_definitions_terminate_and_report_the_change():
+    def tree(value_type: str) -> dict:
+        kids = {f"c{i}": {"$ref": "#/$defs/Node"} for i in range(6)}
+        node = obj({"value": {"type": value_type}, **kids})
+        return {"$ref": "#/$defs/Node", "$defs": {"Node": node}}
+
+    changes = diff_contracts(tree("string"), tree("integer"))
+    assert [(c.path, c.change, c.direction) for c in changes] == [("value", "type changed", "both")]
+
+
 def test_modes_decide_what_is_breaking():
     old = obj({"a": {"type": "string"}, "r": {"enum": ["x", "y"]}})
     new = obj({"a": {"type": ["null", "string"]}, "r": {"enum": ["x"]}}, ["a"])
