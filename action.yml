@@ -81,7 +81,9 @@ runs:
             exit 2
           fi
           # The path as git knows it, also for an absolute path.
-          base_path="$(git --literal-pathspecs ls-files --full-name -- "$INPUT_CONTRACT")"
+          # -z keeps names with accents, quotes or backslashes as they are.
+          git --literal-pathspecs ls-files -z --full-name -- "$INPUT_CONTRACT" > "$RUNNER_TEMP/contract-path"
+          IFS= read -r -d '' base_path < "$RUNNER_TEMP/contract-path" || true
           old="$RUNNER_TEMP/contract-base.json"
           if ! git show "${INPUT_BASE_REF}:${base_path:-$INPUT_CONTRACT}" > "$old" 2>/dev/null; then
             if [ ! -f "$new" ]; then

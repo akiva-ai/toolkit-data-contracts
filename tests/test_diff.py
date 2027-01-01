@@ -311,6 +311,23 @@ def test_description_edit_in_an_optional_definition_is_not_breaking():
     assert [c.direction for c in diff_contracts(old, with_prop)] == ["both"]
 
 
+@pytest.mark.parametrize("keyword", ["const", "enum", "default"])
+def test_ref_key_inside_literal_data_is_not_a_reference(keyword):
+    data = {"$ref": "#/$defs/M"}
+    schema = obj({"m": {"anyOf": [{keyword: [data] if keyword == "enum" else data}]}})
+    old = {**schema, "$defs": {"M": ROLE}}
+    new = {**schema, "$defs": {"M": ROLE_REQUIRED}}
+    assert diff_contracts(old, new) == []
+
+
+@pytest.mark.parametrize("name", ["const", "enum", "default", "$ref"])
+def test_property_named_like_a_keyword_is_followed(name):
+    schema = obj({"m": {"anyOf": [obj({name: M})]}})
+    old = {**schema, "$defs": {"M": ROLE}}
+    new = {**schema, "$defs": {"M": ROLE_REQUIRED}}
+    assert [c.direction for c in diff_contracts(old, new)] == ["both"]
+
+
 def test_recursive_definitions_terminate_and_report_the_change():
     def tree(value_type: str) -> dict:
         kids = {f"c{i}": {"$ref": "#/$defs/Node"} for i in range(6)}

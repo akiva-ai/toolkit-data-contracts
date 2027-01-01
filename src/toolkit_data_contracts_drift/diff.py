@@ -59,6 +59,9 @@ _ANNOTATIONS = {
     "contentEncoding",
 }
 _DEFINITIONS = {"$defs", "definitions"}
+# Their values are data, in which a "$ref" key is not a reference.
+_LITERALS = {"const", "enum"} | _ANNOTATIONS
+_SCHEMA_MAPS = {"properties", "patternProperties", "dependentSchemas"} | _DEFINITIONS
 _LOWER = ("minimum", "exclusiveMinimum", "minLength", "minItems", "minProperties", "minContains")
 _UPPER = ("maximum", "exclusiveMaximum", "maxLength", "maxItems", "maxProperties", "maxContains")
 _STRUCTURAL = {
@@ -157,7 +160,7 @@ def _rules(s: Any) -> Any:
     for k, v in s.items():
         if k in _ANNOTATIONS or k in _DEFINITIONS:
             continue
-        if k in ("properties", "patternProperties", "dependentSchemas") and isinstance(v, dict):
+        if k in _SCHEMA_MAPS and isinstance(v, dict):
             out[k] = {name: _rules(sub) for name, sub in v.items()}
         elif k in ("allOf", "anyOf", "oneOf", "prefixItems", "items") and isinstance(v, list):
             out[k] = [_rules(sub) for sub in v]
@@ -168,18 +171,22 @@ def _rules(s: Any) -> Any:
     return out
 
 
-def _refs(node: Any) -> set[str]:
-    """Every ``$ref`` string written anywhere inside ``node``."""
+def _refs(node: Any, keyword: str | None = None) -> set[str]:
+    """Every reference inside ``node``: a schema, or the value of ``keyword`` in one."""
     found: set[str] = set()
-    stack = [node]
+    stack: list[tuple[str | None, Any]] = [(keyword, node)]
     while stack:
-        v = stack.pop()
-        if isinstance(v, dict):
+        k, v = stack.pop()
+        if k in _LITERALS:
+            continue
+        if isinstance(v, list):
+            stack.extend((None, sub) for sub in v)
+        elif isinstance(v, dict) and k in _SCHEMA_MAPS:  # its keys are names, not keywords
+            stack.extend((None, sub) for sub in v.values())
+        elif isinstance(v, dict):
             if isinstance(v.get("$ref"), str):
                 found.add(v["$ref"])
-            stack.extend(v.values())
-        elif isinstance(v, list):
-            stack.extend(v)
+            stack.extend(v.items())
     return found
 
 
@@ -235,12 +242,15 @@ class _Differ:
         self._ref_visits: Counter[tuple[str, str]] = Counter()
         self._active: set[tuple[str, str]] = set()
 
-    def same(self, o: Any, n: Any, *, notes: bool = True) -> bool:
+    def same(self, o: Any, n: Any, *, keyword: str | None = None, notes: bool = True) -> bool:
         """True when both are written the same and so is every definition they reach.
 
-        ``notes=False`` ignores annotations (``description`` ...) in those definitions.
+        ``o`` and ``n`` are schemas, or the values of ``keyword``. ``notes=False``
+        ignores annotations (``description`` ...) in those definitions.
         """
-        return _key(o) == _key(n) and all(self._same_ref(r, notes) for r in sorted(_refs(o)))
+        if _key(o) != _key(n):
+            return False
+        return all(self._same_ref(r, notes) for r in sorted(_refs(o, keyword)))
 
     def _same_ref(self, ref: str, notes: bool) -> bool:
         if (ref, notes) not in self._ref_same:
@@ -249,7 +259,7 @@ class _Differ:
                 r = queue.pop()
                 try:
                     o, n = resolve_ref(self.old_root, r), resolve_ref(self.new_root, r)
-                except SchemaError:  # "$ref" inside const/enum/examples data, not a reference
+                except SchemaError:  # under a keyword that the contract reader does not check
                     continue
                 if not notes:
                     o, n = _rules(o), _rules(n)
@@ -309,7 +319,7 @@ class _Differ:
             if k in _STRUCTURAL or k in ("$schema", "$id", "$comment"):
                 continue
             ov, nv = o.get(k), n.get(k)
-            if self.same(ov, nv, notes=False):
+            if self.same(ov, nv, keyword=k, notes=False):
                 continue
             if k in _ANNOTATIONS:
                 self.add(path, f"{k} changed", "annotation", ov, nv)

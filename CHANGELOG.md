@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of a nested object, `anyOf: [{"$ref": ...}, {"type": "null"}]`), so a breaking
   change to a schema with `$defs`, as pydantic writes them, passed with no
   changes and exit 0. A keyword next to a `$ref` no longer hides the same
-  keyword in the definition. A changed recursive definition is reported once;
+  keyword in the definition, and a `$ref` key inside `const`, `enum` or other literal
+  data is not taken for a reference. A changed recursive definition is reported once;
   with two or more references to itself it used to make `diff` hang.
 - `diff` no longer calls these changes non-breaking in `backward` mode: removing
   `patternProperties` from an object that is closed with `additionalProperties`,
@@ -22,9 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   key that `patternProperties` already allowed, and dropping `minContains: 0`
   (the default is 1). The same edits in reverse are breaking in `forward` mode.
 - GitHub Action: a shallow checkout, a `base-ref` that does not exist, a
-  mistyped `contract` path and an absolute one were all taken for "no base
-  version, nothing to compare", and the step passed. An absolute path is now
-  compared; the others fail the step with exit 2 and say why.
+  mistyped `contract` path, an absolute one and a file name with accents or
+  quotes were all taken for "no base version, nothing to compare", and the step
+  passed. Absolute paths and unusual names are now compared; the others fail the step with exit 2 and say why.
 - `check --preset openai-chat` / `anthropic-messages`: one tool in a row's
   `tools` with a schema that cannot be used (`"type": "dict"`,
   `unevaluatedProperties`) switched off the argument checks for every call in

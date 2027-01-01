@@ -90,6 +90,22 @@ def test_absolute_contract_path_is_compared(tmp_path: Path, repo: tuple[Path, st
     assert _run(tmp_path, path, str(path / "c.json"), base)[0] == 4
 
 
+@pytest.mark.parametrize("name", ["contrat-é.json", 'a "b".json', "back\\slash.json"])
+def test_unusual_file_name_is_compared(tmp_path: Path, repo: tuple[Path, str], name: str):
+    path, _ = repo
+    for schema in (OLD, BREAKING):
+        (path / name).write_text(json.dumps(schema), encoding="utf-8")
+        _git(path, "add", ".")
+        _git(path, "commit", "-q", "-m", "change")
+    assert _run(tmp_path, path, name, _git(path, "rev-parse", "HEAD~1"))[0] == 4
+
+
+def test_contract_outside_the_repository_is_an_error(tmp_path: Path, repo: tuple[Path, str]):
+    path, base = repo
+    (tmp_path / "out.json").write_text(json.dumps(OLD), encoding="utf-8")
+    assert _run(tmp_path, path, str(tmp_path / "out.json"), base)[0] != 0
+
+
 def test_shallow_checkout_is_an_error(tmp_path: Path, repo: tuple[Path, str]):
     path, base = repo
     _git(tmp_path, "clone", "-q", "--depth", "1", path.as_uri(), "shallow")
