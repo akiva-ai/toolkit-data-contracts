@@ -36,7 +36,7 @@ streaming pass. If you need warehouse connectors or a full suite of statistical 
 | Drift: text length and token count | Working | Every string path: character and token counts in power-of-two bins (0, 1, 2-3, 4-7, ...), compared with PSI (`--max-length-psi`, default 0.25). Tokens are whitespace-split by default or counted with `profile --tokenizer tiktoken:<encoding>` (extra `tiktoken`). |
 | Drift: language distribution | Working (opt-in) | `profile --language PATH` detects each text's language with `langdetect` (extra `lang`; texts under 20 non-space characters count as `und`); PSI against `--max-psi`. |
 | Drift: embedding centroid | Working (opt-in) | `profile --embedding PATH` stores the mean vector of that path; `check` flags a Euclidean (or `--centroid-metric cosine`) distance above `--max-centroid-distance` (default 0.2), a dimension change, or a rise of more than `--max-null-increase` in the share of vectors that cannot be averaged (empty, not numeric, or of another size). Pure Python; tune the threshold for your embedding model. |
-| Drift: numeric mean | Partial | Flags `abs(mean - baseline_mean) / baseline_std > --max-mean-shift-sigma` (default 3.0). This is a heuristic, not a statistical test: it ignores batch size and distribution shape, and it is skipped for a path whose baseline values are all equal (standard deviation 0). |
+| Drift: numeric mean | Partial | Flags `abs(mean - baseline_mean) / baseline_std > --max-mean-shift-sigma` (default 3.0). This is a heuristic, not a statistical test: it ignores batch size and distribution shape, and it is skipped for a path whose baseline values are all equal (standard deviation 0). When the mean of such a path changed, `check` logs it and lists it in `details.unchecked_mean_shifts`. |
 | Drift on nested keys and array items | Working | Every path the contract declares is profiled and drift-checked. A contract that declares more than 100,000 (a definition that refers to itself twice) can validate but not be profiled (exit 2). |
 | Drift on keys the contract does not declare | Planned | Undeclared keys are not profiled. Set `additionalProperties: false` (`infer --disallow-extra`) to reject them in validation. |
 | Statistical tests (KS, chi-squared) | Planned | Not implemented. |
@@ -201,6 +201,7 @@ Useful `check` options:
 | Option | Default | Meaning |
 |---|---|---|
 | `--strict-integer` | off | Reject fractional values on integer-only fields. |
+| `--min-records` | 0 | Fail (exit 4, `too_few_records`) when the input has fewer records. By default an empty file passes with a warning. |
 | `--max-missing` | 0.01 | Missing-rate ceiling. |
 | `--max-null-increase` | 0.10 | Allowed absolute rise in null rate. |
 | `--max-psi` | 0.25 | Allowed categorical PSI (below 0.1 is usually read as stable, above 0.25 as a significant shift). |
