@@ -35,9 +35,9 @@ streaming pass. If you need warehouse connectors or a full suite of statistical 
 | Drift: categorical distribution | Working | Population Stability Index (PSI) on string/boolean value counts, threshold `--max-psi` (default 0.25). Paths with more than 50 distinct baseline values are skipped as high-cardinality. |
 | Drift: text length and token count | Working | Every string path: character and token counts in power-of-two bins (0, 1, 2-3, 4-7, ...), compared with PSI (`--max-length-psi`, default 0.25). Tokens are whitespace-split by default or counted with `profile --tokenizer tiktoken:<encoding>` (extra `tiktoken`). |
 | Drift: language distribution | Working (opt-in) | `profile --language PATH` detects each text's language with `langdetect` (extra `lang`; texts under 20 non-space characters count as `und`); PSI against `--max-psi`. |
-| Drift: embedding centroid | Working (opt-in) | `profile --embedding PATH` stores the mean vector of that path; `check` flags a Euclidean (or `--centroid-metric cosine`) distance above `--max-centroid-distance` (default 0.2) or a dimension change. Pure Python; tune the threshold for your embedding model. |
-| Drift: numeric mean | Partial | Flags `abs(mean - baseline_mean) / baseline_std > --max-mean-shift-sigma` (default 3.0). This is a heuristic, not a statistical test: it ignores batch size and distribution shape. |
-| Drift on nested keys and array items | Working | Every path the contract declares is profiled and drift-checked. |
+| Drift: embedding centroid | Working (opt-in) | `profile --embedding PATH` stores the mean vector of that path; `check` flags a Euclidean (or `--centroid-metric cosine`) distance above `--max-centroid-distance` (default 0.2), a dimension change, or a rise of more than `--max-null-increase` in the share of vectors that cannot be averaged (empty, not numeric, or of another size). Pure Python; tune the threshold for your embedding model. |
+| Drift: numeric mean | Partial | Flags `abs(mean - baseline_mean) / baseline_std > --max-mean-shift-sigma` (default 3.0). This is a heuristic, not a statistical test: it ignores batch size and distribution shape, and it is skipped for a path whose baseline values are all equal (standard deviation 0). |
+| Drift on nested keys and array items | Working | Every path the contract declares is profiled and drift-checked. A contract that declares more than 100,000 (a definition that refers to itself twice) can validate but not be profiled (exit 2). |
 | Drift on keys the contract does not declare | Planned | Undeclared keys are not profiled. Set `additionalProperties: false` (`infer --disallow-extra`) to reject them in validation. |
 | Statistical tests (KS, chi-squared) | Planned | Not implemented. |
 | Large files / streaming | Working | `infer`, `profile` and `check` read the input once, in constant memory apart from the schema, the profile and at most 51 category counts per path (the `rag-chunks` duplicate-id check keeps the ids). |
@@ -244,7 +244,10 @@ them and `presets show NAME` prints the JSON Schema so you can copy and tighten 
 legacy OpenAI functions or Anthropic tools (`[{"name", "input_schema"}]`), as a
 list or as `{"tools": [...]}`. Tools inside a row take precedence. Without any
 tool definitions, tool calls are counted as `tool_calls_unchecked` in the report
-summary instead of failing. Tool arguments use strict JSON Schema integer rules
+summary instead of failing. A call to a tool whose own schema cannot be used
+(malformed, or with an unsupported keyword) is reported as `tool_schema_invalid`
+when the tool is defined in the row; in `--tools` it is an error (exit 2).
+Tool arguments use strict JSON Schema integer rules
 (`2.0` is an integer, `2.5` is not). Issue paths look like
 `tool[get_weather].location`. The duplicate-id check keeps every chunk id in
 memory.
@@ -363,7 +366,7 @@ See `examples/ml_pipeline_example.py` for a runnable walkthrough.
 |---|---|---|
 | `tightens` | the new contract rejects data the old one accepted: existing data and producers may start failing | new required field, narrower type, removed enum value, lower `maxLength`, `additionalProperties: false` |
 | `loosens` | the new contract accepts data the old one rejected: consumers may see values they do not expect | nullable field, new enum value, wider range, field no longer required |
-| `both` | either can happen | changed `pattern`, changes inside `anyOf`/`oneOf`/`not`/`if` (not analysed further) |
+| `both` | either can happen | changed `pattern`, changes inside `anyOf`/`oneOf`/`not`/`if` (not analysed further), `patternProperties` added to or removed from a closed object |
 | `annotation` | no effect on validity | `description`, `title`, `examples`, `format` |
 
 `--mode backward` (default, as in schema registries) treats `tightens` and
@@ -397,7 +400,9 @@ jobs:
 The action writes a Markdown summary to the job page, annotates breaking
 changes on the PR, fails the step when a change is breaking, and exposes the
 JSON report path as the `report` output. Pass `old` and `new` instead of
-`contract` to compare two files directly.
+`contract` to compare two files directly. A contract that is new in the pull
+request passes with a note; a base commit that cannot be read (a shallow
+checkout) or a contract path that does not exist fails the step with exit 2.
 
 ## CI example
 

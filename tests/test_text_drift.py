@@ -203,6 +203,21 @@ class TestEmbeddingDrift:
             ("drift_embedding_centroid", "embedding")
         ]
 
+    @pytest.mark.parametrize("unusable", [[], [1.0, 0.0, 0.0]], ids=["empty", "other-size"])
+    def test_vectors_left_out_of_the_centroid_are_drift(self, unusable: list[float]):
+        base = _vectors([1.0, 0.0], 20, 1)
+        good = _vectors([1.0, 0.0], 20, 2)
+        bad = good[:2] + [{"embedding": unusable}] * 18
+        assert _drift(base, bad, embedding_paths=["embedding"]) == [
+            ("drift_embedding_centroid", "embedding")
+        ]
+        # Nothing usable at all, and a share within --max-null-increase.
+        assert _drift(base, [{"embedding": []}] * 5, embedding_paths=["embedding"]) == [
+            ("drift_embedding_centroid", "embedding")
+        ]
+        few = good[:19] + [{"embedding": unusable}]
+        assert _drift(base, few, embedding_paths=["embedding"]) == []
+
 
 def _jsonl(path: Path, rows: list[dict]) -> Path:
     path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")

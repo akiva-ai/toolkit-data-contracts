@@ -404,7 +404,14 @@ class ToolsError(ValueError):
     """The tool definitions cannot be used."""
 
 
-def parse_tools(obj: Any) -> dict[str, Any]:
+@dataclass(frozen=True)
+class _UnusableSchema:
+    """Stands in for a row's tool schema that the validator cannot use."""
+
+    reason: str
+
+
+def parse_tools(obj: Any, *, keep_unusable: bool = False) -> dict[str, Any]:
     """Map tool name -> argument JSON Schema (``None`` when the tool has none).
 
     Accepts a list (or ``{"tools": [...]}``) of OpenAI tools
@@ -412,6 +419,9 @@ def parse_tools(obj: Any) -> dict[str, Any]:
     OpenAI functions (``{"name", "parameters"}``) or Anthropic tools
     (``{"name", "input_schema"}``; Anthropic-defined tools with a ``type`` and
     no schema are accepted without argument checks).
+
+    With ``keep_unusable`` a tool with a malformed or unsupported schema maps to
+    a marker that holds the reason, so the other tools can still be used.
 
     Raises:
         ToolsError: on a malformed definition or an unsupported schema.
@@ -433,7 +443,9 @@ def parse_tools(obj: Any) -> dict[str, Any]:
             try:
                 check_schema(schema)
             except SchemaError as e:
-                raise ToolsError(f"tool {name!r}: {e}") from e
+                if not keep_unusable:
+                    raise ToolsError(f"tool {name!r}: {e}") from e
+                schema = _UnusableSchema(str(e))
         tools[name] = schema
     return tools
 
@@ -488,18 +500,21 @@ class RecordChecks:
     def _record_tools(self, record: dict[str, Any]) -> dict[str, Any] | None:
         if "tools" in record:
             try:
-                return parse_tools(record["tools"])
+                return parse_tools(record["tools"], keep_unusable=True)
             except ToolsError:
                 return None  # the JSON Schema check already reports the shape
         return self.tools
 
     def _check_call(self, call: _Call, tools: dict[str, Any] | None) -> list[Issue]:
-        if tools is None:
-            self.tool_calls_unchecked += 1
-            return []
-        self.tool_calls_checked += 1
         name = call.name if isinstance(call.name, str) else ""
         where = f"tool[{name}]"
+        schema = tools.get(name) if tools is not None else None
+        if tools is None or isinstance(schema, _UnusableSchema):
+            self.tool_calls_unchecked += 1
+            if isinstance(schema, _UnusableSchema):
+                return [("tool_schema_invalid", where, schema.reason)]
+            return []
+        self.tool_calls_checked += 1
         if name not in tools:
             return [("unknown_tool", where, "unknown_tool")]
         args = call.args
@@ -510,7 +525,6 @@ class RecordChecks:
                 return [("tool_args_invalid_json", where, "tool_args_invalid_json")]
         if not isinstance(args, dict):
             return [("tool_args_not_object", where, "tool_args_not_object")]
-        schema = tools[name]
         if schema is None:
             return []
         key = json.dumps(schema, sort_keys=True)

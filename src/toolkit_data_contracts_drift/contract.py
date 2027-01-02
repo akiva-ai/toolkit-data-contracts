@@ -41,6 +41,10 @@ MAX_TRACKED_CATEGORIES = 50
 """A string/boolean field with more distinct values than this in a profile is
 treated as high-cardinality (IDs, free text) and gets no categorical drift check."""
 
+MAX_PROFILE_PATHS = 100_000
+"""Profiling refuses a contract that declares more paths than this. A definition
+that refers to itself twice doubles the paths at every level."""
+
 _PSI_EPSILON = 1e-4
 
 
@@ -460,6 +464,11 @@ def _declared_paths(schema: Any) -> tuple[dict[str, list[str]], set[str]]:
         if key in seen:
             return
         seen.add(key)
+        if len(seen) > MAX_PROFILE_PATHS:
+            raise SchemaError(
+                f"the contract declares more than {MAX_PROFILE_PATHS} nested paths (does a "
+                "definition refer to itself more than once?): it can validate, but not be profiled"
+            )
         if "$ref" in node:
             walk(resolve_ref(schema, node["$ref"]), path, depth)
         for k, sub in (node.get("properties") or {}).items():
@@ -705,6 +714,7 @@ def drift_check(
     - ``drift_mean_shift``: the numeric mean moved more than
       ``max_mean_shift_sigma`` baseline standard deviations. This is a
       heuristic, not a statistical test: it does not scale with batch size.
+      Skipped when the baseline is constant (standard deviation 0).
     - ``drift_null_rate``: the share of present values that are null rose by
       more than ``max_null_rate_increase`` (absolute, e.g. 0.10 = 10 points).
     - ``drift_categorical``: for string/boolean values, the Population
@@ -722,7 +732,9 @@ def drift_check(
       profiled with language detection) is above ``max_psi``.
     - ``drift_embedding_centroid``: the distance (``centroid_metric``:
       ``euclidean`` or ``cosine``) between the baseline and current mean
-      embedding is above ``max_centroid_distance``, or the dimension changed.
+      embedding is above ``max_centroid_distance``, the dimension changed, or
+      the share of vectors that cannot be averaged (empty, not numeric, or of
+      another size) rose by more than ``max_null_rate_increase``.
 
     Keys that the contract does not declare are not profiled, so they are not
     checked here; use ``additionalProperties: false`` to reject them.
@@ -798,9 +810,15 @@ def drift_check(
         )
         if lang_issue is not None:
             issues.append(lang_issue)
-        emb_issue = _embedding_issue(
-            fname, b.get("embedding"), c.get("embedding"), max_centroid_distance, centroid_metric
-        )
+        emb_issue = _unusable_vectors_issue(fname, b, c, max_null_rate_increase)
+        if emb_issue is None:
+            emb_issue = _embedding_issue(
+                fname,
+                b.get("embedding"),
+                c.get("embedding"),
+                max_centroid_distance,
+                centroid_metric,
+            )
         if emb_issue is not None:
             issues.append(emb_issue)
 
@@ -843,6 +861,37 @@ def _text_issues(fname: str, b: Any, c: Any, threshold: float) -> list[Validatio
         if issue is not None:
             out.append(issue)
     return out
+
+
+def _unusable_vector_rate(stats: dict[str, Any]) -> float | None:
+    """Share of values left out of the centroid: empty, not numeric, or of another
+    size than the first vector. Nulls are left to the null-rate check."""
+    emb = stats.get("embedding")
+    if not isinstance(emb, dict):
+        return None
+    skipped = int(emb.get("skipped") or 0)
+    total = int(emb.get("count") or 0) + skipped
+    if total <= 0:
+        return None
+    nulls = int((stats.get("type_counts") or {}).get("null") or 0)
+    return max(0, skipped - nulls) / total
+
+
+def _unusable_vectors_issue(
+    fname: str, b: dict[str, Any], c: dict[str, Any], max_increase: float
+) -> ValidationIssue | None:
+    b_rate, c_rate = _unusable_vector_rate(b), _unusable_vector_rate(c)
+    if b_rate is None or c_rate is None or c_rate - b_rate <= max_increase:
+        return None
+    return ValidationIssue(
+        kind="drift_embedding_centroid",
+        field=fname,
+        message=(
+            f"unusable_vectors={c_rate:.4f} (empty, not numeric or of another size) "
+            f"rose from {b_rate:.4f} by more than {max_increase:.4f}"
+        ),
+        count=1,
+    )
 
 
 def _embedding_issue(

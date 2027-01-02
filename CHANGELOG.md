@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `diff` follows `$ref` at every level. A change inside a definition used to be
+  missed when the reference to it was nested (`items: {"$ref": ...}`, a property
+  of a nested object, `anyOf: [{"$ref": ...}, {"type": "null"}]`), so a breaking
+  change to a schema with `$defs`, as pydantic writes them, passed with no
+  changes and exit 0. A keyword next to a `$ref` no longer hides the same
+  keyword in the definition, and a `$ref` key inside `const`, `enum` or other literal
+  data is not taken for a reference. A changed recursive definition is reported once;
+  with two or more references to itself it used to make `diff` hang.
+- `diff` no longer calls these changes non-breaking in `backward` mode: removing
+  `patternProperties` from an object that is closed with `additionalProperties`,
+  removing `prefixItems` from an array with a restricted `items`, declaring a
+  key that `patternProperties` already allowed, and dropping `minContains: 0`
+  (the default is 1). The same edits in reverse are breaking in `forward` mode.
+- GitHub Action: a shallow checkout, a `base-ref` that does not exist, a
+  mistyped `contract` path, an absolute one and a file name with accents or
+  quotes were all taken for "no base version, nothing to compare", and the step
+  passed. Absolute paths and unusual names are now compared; the others fail the step with exit 2 and say why.
+- `check --preset openai-chat` / `anthropic-messages`: one tool in a row's
+  `tools` with a schema that cannot be used (`"type": "dict"`,
+  `unevaluatedProperties`) switched off the argument checks for every call in
+  that row, and the row passed. The other tools are now checked, and a call to
+  the unusable one is reported as `tool_schema_invalid`.
+- Embedding drift: vectors that are empty or of another size than the first one
+  are left out of the centroid, and nothing said so. A batch with 19 of 20
+  vectors of the wrong size, or with no usable vector, passed. A rise in their
+  share above `--max-null-increase` is now `drift_embedding_centroid`.
+- `profile` and `check --baseline` exit 2 with a clear message for a contract
+  with a definition that refers to itself more than once (an expression tree
+  with `left` and `right`). They used to run until memory ran out.
+
 ## [1.0.0] - 2026-09-26
 
 First release on PyPI (published 2026-10-02): `pip install toolkit-data-contracts`.

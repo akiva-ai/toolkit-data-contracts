@@ -71,8 +71,25 @@ runs:
             echo "::error title=toolkit-data-contracts::set 'old', or 'base-ref' outside pull requests"
             exit 2
           fi
+          if [ -z "$INPUT_CONTRACT" ]; then
+            echo "::error title=toolkit-data-contracts::set 'contract' or 'old' to say what to compare with"
+            exit 2
+          fi
+          # A base that cannot be read must not look like "no base version, nothing to compare".
+          if ! git cat-file -e "${INPUT_BASE_REF}^{commit}"; then
+            echo "::error title=toolkit-data-contracts::cannot read base-ref '${INPUT_BASE_REF}'; check out with fetch-depth: 0"
+            exit 2
+          fi
+          # The path as git knows it, also for an absolute path.
+          # -z keeps names with accents, quotes or backslashes as they are.
+          git --literal-pathspecs ls-files -z --full-name -- "$INPUT_CONTRACT" > "$RUNNER_TEMP/contract-path"
+          IFS= read -r -d '' base_path < "$RUNNER_TEMP/contract-path" || true
           old="$RUNNER_TEMP/contract-base.json"
-          if ! git show "${INPUT_BASE_REF}:${INPUT_CONTRACT}" > "$old" 2>/dev/null; then
+          if ! git show "${INPUT_BASE_REF}:${base_path:-$INPUT_CONTRACT}" > "$old" 2>/dev/null; then
+            if [ ! -f "$new" ]; then
+              echo "::error title=toolkit-data-contracts::contract '${new}' not found in this checkout or at ${INPUT_BASE_REF}"
+              exit 2
+            fi
             echo "No base version of ${INPUT_CONTRACT} at ${INPUT_BASE_REF}; nothing to compare." \
               >> "$GITHUB_STEP_SUMMARY"
             exit 0
