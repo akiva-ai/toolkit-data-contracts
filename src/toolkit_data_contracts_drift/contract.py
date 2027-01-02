@@ -693,6 +693,20 @@ def _categorical_issue(
     return None
 
 
+def unchecked_mean_shifts(baseline: Profile, current: Profile) -> list[str]:
+    """Paths whose mean changed but that :func:`drift_check` cannot judge, because every
+    baseline value was the same (a standard deviation of 0 gives no scale for the shift)."""
+    out = []
+    for path, b in baseline.field_stats.items():
+        b_num, c_num = b.get("numeric"), (current.field_stats.get(path) or {}).get("numeric")
+        if not isinstance(b_num, dict) or not isinstance(c_num, dict) or b_num.get("std"):
+            continue
+        old, new = float(b_num.get("mean") or 0.0), float(c_num.get("mean") or 0.0)
+        if not math.isclose(old, new, rel_tol=1e-9, abs_tol=1e-12):
+            out.append(path)
+    return out
+
+
 def drift_check(
     *,
     baseline: Profile,
@@ -714,7 +728,8 @@ def drift_check(
     - ``drift_mean_shift``: the numeric mean moved more than
       ``max_mean_shift_sigma`` baseline standard deviations. This is a
       heuristic, not a statistical test: it does not scale with batch size.
-      Skipped when the baseline is constant (standard deviation 0).
+      Skipped when the baseline is constant (standard deviation 0); see
+      :func:`unchecked_mean_shifts`.
     - ``drift_null_rate``: the share of present values that are null rose by
       more than ``max_null_rate_increase`` (absolute, e.g. 0.10 = 10 points).
     - ``drift_categorical``: for string/boolean values, the Population

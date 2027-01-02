@@ -14,8 +14,10 @@ from .contract import (
     Profiler,
     RecordValidator,
     SchemaInferrer,
+    ValidationIssue,
     drift_check,
     load_contract,
+    unchecked_mean_shifts,
 )
 from .diff import MODES, diff_contracts, summarize
 from .io import (
@@ -347,18 +349,31 @@ def _cmd_check(args: argparse.Namespace) -> int:
     record_count = validator.records
     logger.info(f"Read {record_count} records")
     validation = validator.issues()
+    invalid_occurrences = sum(v.count for v in validation)
+    min_records = int(args.min_records)
+    if record_count < min_records:
+        validation.append(
+            ValidationIssue(
+                kind="too_few_records",
+                field="$",
+                message=f"{record_count} records, fewer than --min-records {min_records}",
+                count=1,
+            )
+        )
+    elif not record_count:
+        logger.warning("The input has no records, so nothing was checked (see --min-records)")
     failed = bool(validation)
     metrics.record_validation(passed=not failed)
     if validation:
         logger.warning(f"Found {len(validation)} validation issues")
 
     baseline_issues = []
+    unchecked_means: list[str] = []
     if baseline is not None and profiler is not None:
         logger.info("Checking for drift...")
+        current = profiler.profile()
         try:
-            baseline_issues = drift_check(
-                baseline=baseline, current=profiler.profile(), **thresholds
-            )
+            baseline_issues = drift_check(baseline=baseline, current=current, **thresholds)
         except ValueError as e:
             logger.error(f"Drift check failed: {e}")
             return _emit_check_error(args, f"drift: {e}", EXIT_CLI_ERROR)
@@ -366,6 +381,12 @@ def _cmd_check(args: argparse.Namespace) -> int:
         metrics.record_drift_check(drift_detected=bool(baseline_issues))
         if baseline_issues:
             logger.warning(f"Found {len(baseline_issues)} drift issues")
+        unchecked_means = unchecked_mean_shifts(baseline, current)
+        if unchecked_means:
+            logger.warning(
+                "The mean changed but was not judged, because every baseline value was the "
+                "same: " + ", ".join(unchecked_means)
+            )
 
     exit_code = EXIT_CHECK_FAILED if failed else EXIT_SUCCESS
     validation_rows = [dict(v.__dict__) for v in validation]
@@ -390,7 +411,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
                     "records": record_count,
                     "validation_issues": len(validation_rows),
                     "invalid_records": validator.invalid_records,
-                    "invalid_occurrences": sum(int(v["count"]) for v in validation_rows),
+                    "invalid_occurrences": invalid_occurrences,
                     "drift_checked": bool(args.baseline),
                     "drift_issues": len(drift_rows),
                     **(preset_checks.summary() if preset_checks is not None else {}),
@@ -400,6 +421,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
                     "validation_issues": validation_rows,
                     "drift_issues": drift_rows,
                     "thresholds": thresholds if args.baseline else {},
+                    "unchecked_mean_shifts": unchecked_means,
                 },
             )
         _write_text(_render_check(legacy, envelope, output_format), str(args.out or ""))
@@ -720,6 +742,12 @@ def build_parser() -> argparse.ArgumentParser:
         "arguments with the openai-chat, anthropic-messages and tool-calls presets",
     )
     check.add_argument("--baseline", default="", help="Baseline profile JSON file path")
+    check.add_argument(
+        "--min-records",
+        type=int,
+        default=0,
+        help="Fail when the input has fewer records, such as an empty export (default: 0)",
+    )
     check.add_argument("--max-missing", default="0.01", help="Max missing rate (default: 0.01)")
     check.add_argument(
         "--max-mean-shift-sigma",

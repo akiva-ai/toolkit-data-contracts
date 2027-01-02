@@ -216,3 +216,43 @@ class TestFormatFlag:
         assert code == 0
         content = out_path.read_text(encoding="utf-8")
         assert "Status: PASS" in content
+
+
+class TestMinRecords:
+    def _check(self, tmp_path: Path, lines: int, *extra: str) -> tuple[int, dict]:
+        contract, data = tmp_path / "c.json", tmp_path / "d.jsonl"
+        contract.write_text('{"type": "object"}', encoding="utf-8")
+        data.write_text('{"a": 1}\n' * lines, encoding="utf-8")
+        out = tmp_path / "report.json"
+        args = ["check", "--input", str(data), "--contract", str(contract), "--out", str(out)]
+        code = main([*args, *extra])
+        return code, json.loads(out.read_text(encoding="utf-8"))["predicate"]
+
+    def test_empty_input_passes_with_a_warning(self, tmp_path: Path, caplog):
+        assert self._check(tmp_path, 0)[0] == 0
+        assert "no records" in caplog.text
+
+    def test_fewer_records_than_required_fail(self, tmp_path: Path):
+        assert self._check(tmp_path, 2, "--min-records", "2")[0] == 0
+        code, pred = self._check(tmp_path, 1, "--min-records", "2")
+        assert code == 4
+        assert [i["kind"] for i in pred["details"]["validation_issues"]] == ["too_few_records"]
+        assert pred["summary"]["invalid_records"] == pred["summary"]["invalid_occurrences"] == 0
+
+
+def test_mean_change_of_a_constant_baseline_is_listed(tmp_path: Path, caplog):
+    files = {n: tmp_path / n for n in ("base.jsonl", "new.jsonl", "c.json", "p.json", "r.json")}
+    files["base.jsonl"].write_text('{"temperature": 0.7}\n' * 5, encoding="utf-8")
+    files["c.json"].write_text(
+        '{"type": "object", "properties": {"temperature": {"type": "number"}}}', encoding="utf-8"
+    )
+    base, new, contract, profile, report = (str(p) for p in files.values())
+    args = ["--contract", contract]
+    assert main(["profile", "--input", base, *args, "--out", profile]) == 0
+    for value, listed in (("0.7", []), ("1.9", ["temperature"])):
+        files["new.jsonl"].write_text(f'{{"temperature": {value}}}\n' * 5, encoding="utf-8")
+        check = ["check", "--input", new, *args, "--baseline", profile, "--out", report]
+        assert main(check) == 0
+        details = json.loads(files["r.json"].read_text(encoding="utf-8"))["predicate"]["details"]
+        assert details["unchecked_mean_shifts"] == listed
+    assert "every baseline value was the same: temperature" in caplog.text

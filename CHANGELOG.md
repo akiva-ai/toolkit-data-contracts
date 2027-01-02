@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `check --min-records N` fails an input with fewer records, such as an empty export.
+  Without it an empty input still passes, now with a warning.
+- `check` logs a numeric path whose mean changed but could not be judged, because every
+  baseline value was the same, and lists it in `details.unchecked_mean_shifts`.
+
 ### Fixed
 
 - `diff` follows `$ref` at every level. A change inside a definition used to be
