@@ -392,7 +392,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0          # the action reads the base version with git show
-      - uses: AKIVA-AI/toolkit-data-contracts@v1.0.0
+      - uses: AKIVA-AI/toolkit-data-contracts@v1.0.1
         with:
           contract: contracts/chat.contract.json
           mode: backward
