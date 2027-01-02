@@ -2,9 +2,9 @@
 
 ## Workspace policy
 
-When working under `augment-projects`, including repo worktrees, read
-`C:/Users/ccana/Documents/augment-projects/akiva-enterprise-products/docs/agentic-workflows/workspace-agent-policy.md`
-before work. It owns current review-model routing and browser/acceptance
+When this repository sits in the maintainers' multi-repo workspace, including repo
+worktrees, read `docs/agentic-workflows/workspace-agent-policy.md` in the sibling repo
+that has it before work. It owns current review-model routing and browser/acceptance
 workflows. Outside that workspace, do not assume sibling repos or local tools
 exist; repository instructions remain applicable.
 
